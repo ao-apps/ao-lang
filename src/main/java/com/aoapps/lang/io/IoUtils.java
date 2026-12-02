@@ -121,8 +121,10 @@ public final class IoUtils {
       long totalChars = 0;
       int numChars;
       while ((numChars = zeroFill.mark(in.read(buff, 0, BufferManager.BUFFER_SIZE))) != -1) {
-        out.append(new String(buff, 0, numChars));
-        totalChars += numChars;
+        if (numChars > 0) {
+          out.append(new String(buff, 0, numChars));
+          totalChars += numChars;
+        }
       }
       return totalChars;
     });
