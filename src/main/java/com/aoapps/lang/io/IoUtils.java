@@ -196,6 +196,9 @@ public final class IoUtils {
    */
   public static boolean contentEquals(InputStream in, byte[] contents) throws IOException {
     final int contentLen = contents.length;
+    if (contentLen == 0) {
+      return in.read() == -1;
+    }
     return BufferManager.Bytes.call(IOException.class, IOException::new, (buff, zeroFill) -> {
       int readPos = 0;
       while (readPos < contentLen) {
