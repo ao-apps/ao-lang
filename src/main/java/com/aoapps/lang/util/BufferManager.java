@@ -30,9 +30,9 @@ import java.util.Deque;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * {@code BufferManager} manages a reusable pool of {@code byte[]} and {@code char[]} buffers.
+ * {@link BufferManager} manages a reusable pool of {@code byte[]} and {@code char[]} buffers.
  * This avoids the repetitive allocation of memory for an operation that only needs a temporary buffer.
- * The buffers are stored as {@code ThreadLocal} to maximize cache locality.
+ * The buffers are stored as {@link ThreadLocal} to maximize cache locality.
  *
  * <p>Do not use if intra-thread security is more important than performance.</p>
  *
@@ -74,199 +74,345 @@ public final class BufferManager {
     assert BUFFER_SIZE <= Short.MAX_VALUE : "BUFFER_SIZE must be <= Short.MAX_VALUE to not break wire protocols.";
   }
 
-  private static final ThreadLocal<Deque<SoftReference<byte[]>>> bytes = ThreadLocal.withInitial(ArrayDeque::new);
+  /**
+   * Manages a reusable pool of {@code byte[]} buffers.
+   */
+  public static final class Bytes {
 
-  private static final ThreadLocal<Deque<SoftReference<char[]>>> chars = ThreadLocal.withInitial(ArrayDeque::new);
+    /** Make no instances. */
+    private Bytes() {
+      throw new AssertionError();
+    }
 
-  //
-  // Various statistics
-  //
-  private static final AtomicLong bytesCreates = new AtomicLong();
-  private static final AtomicLong bytesUses = new AtomicLong();
-  private static final AtomicLong bytesZeroFills = new AtomicLong();
-  private static final AtomicLong bytesCollected = new AtomicLong();
-  private static final AtomicLong charsCreates = new AtomicLong();
-  private static final AtomicLong charsUses = new AtomicLong();
-  private static final AtomicLong charsZeroFills = new AtomicLong();
-  private static final AtomicLong charsCollected = new AtomicLong();
+    private static final ThreadLocal<Deque<SoftReference<byte[]>>> buffers = ThreadLocal.withInitial(ArrayDeque::new);
+
+    //
+    // Various statistics
+    //
+    private static final AtomicLong creates = new AtomicLong();
+    private static final AtomicLong uses = new AtomicLong();
+    private static final AtomicLong zeroFills = new AtomicLong();
+    private static final AtomicLong collected = new AtomicLong();
+
+    /**
+     * Gets a {@code byte[]} of length {@link BufferManager#BUFFER_SIZE} that may
+     * be temporarily used for any purpose.  Once done with the buffer,
+     * {@link Bytes#release(byte[], int)} should be called, this is best accomplished
+     * in a {@code finally} block.
+     * The buffer is not necessarily zero-filled and may contain data from a previous use.
+     */
+    public static byte[] get() {
+      uses.getAndIncrement();
+      Deque<SoftReference<byte[]>> deque = buffers.get();
+      while (true) {
+        SoftReference<byte[]> bufferRef = deque.poll();
+        if (bufferRef != null) {
+          byte[] buffer = bufferRef.get();
+          if (buffer != null) {
+            return buffer;
+          }
+          collected.getAndIncrement();
+        } else {
+          creates.getAndIncrement();
+          return new byte[BUFFER_SIZE];
+        }
+      }
+    }
+
+    /**
+     * Releases a {@code byte[]} that was obtained by a call to
+     * {@link Bytes#get()}.  A buffer must not be released more than once.
+     *
+     * @param  buffer       the {@code byte[]} to release
+     * @param  zeroFillLen  the number of elements at the beginning of the buffer to zero-fill.
+     *                      Use {@code 0} to skip zero filling or {@link BufferManager#BUFFER_SIZE}
+     *                      to zero-fill the entire buffer.
+     */
+    public static void release(byte[] buffer, int zeroFillLen) {
+      if (buffer.length != BUFFER_SIZE) {
+        throw new IllegalArgumentException();
+      }
+      if (zeroFillLen < 0) {
+        throw new IllegalArgumentException("zeroFillLen < 0:" + zeroFillLen);
+      }
+      if (zeroFillLen > BUFFER_SIZE) {
+        throw new IllegalArgumentException("zeroFillLen > BUFFER_SIZE (" + BUFFER_SIZE + "):" + zeroFillLen);
+      }
+      Deque<SoftReference<byte[]>> deque = buffers.get();
+      assert !inQueue(deque, buffer); // Error if already in the buffer list
+      if (zeroFillLen > 0) {
+        zeroFills.getAndIncrement();
+        Arrays.fill(buffer, 0, zeroFillLen, (byte) 0);
+      }
+      deque.add(new SoftReference<>(buffer));
+    }
+
+    private static boolean inQueue(Iterable<SoftReference<byte[]>> myBytes, byte[] buffer) {
+      for (SoftReference<byte[]> inQueue : myBytes) {
+        if (inQueue.get() == buffer) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /**
+     * Gets the number of {@code byte[]} buffers instantiated.
+     */
+    public static long getBufferCreates() {
+      return creates.get();
+    }
+
+    /**
+     * Gets the number of times {@code byte[]} buffers have been used.
+     */
+    public static long getBufferUses() {
+      return uses.get();
+    }
+
+    /**
+     * Gets the number of times {@code byte[]} buffers have been at least partially zero-filled on release.
+     */
+    public static long getBufferZeroFills() {
+      return zeroFills.get();
+    }
+
+    /**
+     * Gets the number of {@code byte[]} buffers detected to have been garbage collected.
+     */
+    public static long getBuffersCollected() {
+      return collected.get();
+    }
+  }
 
   /**
-   * Gets a {@code byte[]} of length {@code BUFFER_SIZE} that may
-   * be temporarily used for any purpose.  Once done with the buffer,
-   * {@code release} should be called, this is best accomplished
-   * in a {@code finally} block.
-   * The buffer is not necessarily zero-filled and may contain data from a previous use.
+   * Manages a reusable pool of {@code char[]} buffers.
    */
+  public static final class Chars {
+
+    /** Make no instances. */
+    private Chars() {
+      throw new AssertionError();
+    }
+
+    private static final ThreadLocal<Deque<SoftReference<char[]>>> buffers = ThreadLocal.withInitial(ArrayDeque::new);
+
+    //
+    // Various statistics
+    //
+    private static final AtomicLong creates = new AtomicLong();
+    private static final AtomicLong uses = new AtomicLong();
+    private static final AtomicLong zeroFills = new AtomicLong();
+    private static final AtomicLong collected = new AtomicLong();
+
+    /**
+     * Gets a {@code char[]} of length {@link BufferManager#BUFFER_SIZE} that may
+     * be temporarily used for any purpose.  Once done with the buffer,
+     * {@link Chars#release(char[], int)} should be called, this is best accomplished
+     * in a {@code finally} block.
+     * The buffer is not necessarily zero-filled and may contain data from a previous use.
+     */
+    public static char[] get() {
+      uses.getAndIncrement();
+      Deque<SoftReference<char[]>> deque = buffers.get();
+      while (true) {
+        SoftReference<char[]> bufferRef = deque.poll();
+        if (bufferRef != null) {
+          char[] buffer = bufferRef.get();
+          if (buffer != null) {
+            return buffer;
+          }
+          collected.getAndIncrement();
+        } else {
+          creates.getAndIncrement();
+          return new char[BUFFER_SIZE];
+        }
+      }
+    }
+
+    /**
+     * Releases a {@code char[]} that was obtained by a call to
+     * {@link Chars#get()}.  A buffer must not be released more than once.
+     *
+     * @param  buffer       the {@code char[]} to release
+     * @param  zeroFillLen  the number of elements at the beginning of the buffer to zero-fill.
+     *                      Use {@code 0} to skip zero filling or {@link BufferManager#BUFFER_SIZE}
+     *                      to zero-fill the entire buffer.
+     */
+    public static void release(char[] buffer, int zeroFillLen) {
+      if (buffer.length != BUFFER_SIZE) {
+        throw new IllegalArgumentException();
+      }
+      if (zeroFillLen < 0) {
+        throw new IllegalArgumentException("zeroFillLen < 0:" + zeroFillLen);
+      }
+      if (zeroFillLen > BUFFER_SIZE) {
+        throw new IllegalArgumentException("zeroFillLen > BUFFER_SIZE (" + BUFFER_SIZE + "):" + zeroFillLen);
+      }
+      Deque<SoftReference<char[]>> deque = buffers.get();
+      assert !inQueue(deque, buffer); // Error if already in the buffer list
+      if (zeroFillLen > 0) {
+        zeroFills.getAndIncrement();
+        Arrays.fill(buffer, 0, zeroFillLen, (char) 0);
+      }
+      deque.add(new SoftReference<>(buffer));
+    }
+
+    private static boolean inQueue(Iterable<SoftReference<char[]>> myChars, char[] buffer) {
+      for (SoftReference<char[]> inQueue : myChars) {
+        if (inQueue.get() == buffer) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /**
+     * Gets the number of {@code char[]} buffers instantiated.
+     */
+    public static long getBufferCreates() {
+      return creates.get();
+    }
+
+    /**
+     * Gets the number of times {@code char[]} buffers have been used.
+     */
+    public static long getBufferUses() {
+      return uses.get();
+    }
+
+    /**
+     * Gets the number of times {@code char[]} buffers have been at least partially zero-filled on release.
+     */
+    public static long getBufferZeroFills() {
+      return zeroFills.get();
+    }
+
+    /**
+     * Gets the number of {@code char[]} buffers detected to have been garbage collected.
+     */
+    public static long getBuffersCollected() {
+      return collected.get();
+    }
+  }
+
+  /**
+   * @deprecated  Please use {@link Bytes#get()} directly.
+   */
+  @Deprecated(forRemoval = false)
   public static byte[] getBytes() {
-    bytesUses.getAndIncrement();
-    Deque<SoftReference<byte[]>> myBytes = bytes.get();
-    while (true) {
-      SoftReference<byte[]> bufferRef = myBytes.poll();
-      if (bufferRef != null) {
-        byte[] buffer = bufferRef.get();
-        if (buffer != null) {
-          return buffer;
-        }
-        bytesCollected.getAndIncrement();
-      } else {
-        bytesCreates.getAndIncrement();
-        return new byte[BUFFER_SIZE];
-      }
-    }
+    return Bytes.get();
   }
 
   /**
-   * Gets a {@code char[]} of length {@code BUFFER_SIZE} that may
-   * be temporarily used for any purpose.  Once done with the buffer,
-   * {@code release} should be called, this is best accomplished
-   * in a {@code finally} block.
-   * The buffer is not necessarily zero-filled and may contain data from a previous use.
+   * @deprecated  Please use {@link Chars#get()} directly.
    */
+  @Deprecated(forRemoval = false)
   public static char[] getChars() {
-    charsUses.getAndIncrement();
-    Deque<SoftReference<char[]>> myChars = chars.get();
-    while (true) {
-      SoftReference<char[]> bufferRef = myChars.poll();
-      if (bufferRef != null) {
-        char[] buffer = bufferRef.get();
-        if (buffer != null) {
-          return buffer;
-        }
-        charsCollected.getAndIncrement();
-      } else {
-        charsCreates.getAndIncrement();
-        return new char[BUFFER_SIZE];
-      }
-    }
+    return Chars.get();
   }
 
   /**
    * @deprecated  May obtain greater performance by avoiding zero fill on non-sensitive data.
+   *
+   * @see  Bytes#release(byte[], int)
    */
-  @Deprecated
+  @Deprecated(forRemoval = false)
   public static void release(byte[] buffer) {
-    release(buffer, true);
+    Bytes.release(buffer, BUFFER_SIZE);
   }
 
   /**
-   * Releases a {@code byte[]} that was obtained by a call to
-   * {@code getBytes}.  A buffer must not be released more than once.
+   * @deprecated  May obtain greater performance by zero filling only the portion of the array used.
    *
-   * @param  buffer  the {@code byte[]} to release
-   * @param  zeroFill  if the data in the buffer may be sensitive, it is best to zero-fill the buffer on release.
+   * @see  Bytes#release(byte[], int)
    */
+  @Deprecated(forRemoval = false)
   public static void release(byte[] buffer, boolean zeroFill) {
-    Deque<SoftReference<byte[]>> myBytes = bytes.get();
-    if (buffer.length != BUFFER_SIZE) {
-      throw new IllegalArgumentException();
-    }
-    assert !inQueue(myBytes, buffer); // Error if already in the buffer list
-    if (zeroFill) {
-      bytesZeroFills.getAndIncrement();
-      Arrays.fill(buffer, 0, BUFFER_SIZE, (byte) 0);
-    }
-    myBytes.add(new SoftReference<>(buffer));
-  }
-
-  private static boolean inQueue(Iterable<SoftReference<byte[]>> myBytes, byte[] buffer) {
-    for (SoftReference<byte[]> inQueue : myBytes) {
-      if (inQueue.get() == buffer) {
-        return true;
-      }
-    }
-    return false;
+    Bytes.release(buffer, zeroFill ? BUFFER_SIZE : 0);
   }
 
   /**
    * @deprecated  May obtain greater performance by avoiding zero fill on non-sensitive data.
-   */
-  @Deprecated
-  public static void release(char[] buffer) {
-    release(buffer, true);
-  }
-
-  /**
-   * Releases a {@code char[]} that was obtained by a call to
-   * {@code getChars}.  A buffer must not be released more than once.
    *
-   * @param  buffer  the {@code char[]} to release
-   * @param  zeroFill  if the data in the buffer may be sensitive, it is best to zero-fill the buffer on release.
+   * @see  Chars#release(char[], int)
    */
+  @Deprecated(forRemoval = false)
+  public static void release(char[] buffer) {
+    Chars.release(buffer, BUFFER_SIZE);
+  }
+
+  /**
+   * @deprecated  May obtain greater performance by zero filling only the portion of the array used.
+   *
+   * @see  Chars#release(char[], int)
+   */
+  @Deprecated(forRemoval = false)
   public static void release(char[] buffer, boolean zeroFill) {
-    Deque<SoftReference<char[]>> myChars = chars.get();
-    if (buffer.length != BUFFER_SIZE) {
-      throw new IllegalArgumentException();
-    }
-    assert !inQueue(myChars, buffer); // Error if already in the buffer list
-    if (zeroFill) {
-      charsZeroFills.getAndIncrement();
-      Arrays.fill(buffer, 0, BUFFER_SIZE, (char) 0);
-    }
-    myChars.add(new SoftReference<>(buffer));
-  }
-
-  private static boolean inQueue(Iterable<SoftReference<char[]>> myChars, char[] buffer) {
-    for (SoftReference<char[]> inQueue : myChars) {
-      if (inQueue.get() == buffer) {
-        return true;
-      }
-    }
-    return false;
+    Chars.release(buffer, zeroFill ? BUFFER_SIZE : 0);
   }
 
   /**
-   * Gets the number of {@code byte[]} buffers instantiated.
+   * @deprecated  Please use {@link Bytes#getBufferCreates()} directly.
    */
+  @Deprecated(forRemoval = true)
   public static long getByteBufferCreates() {
-    return bytesCreates.get();
+    return Bytes.getBufferCreates();
   }
 
   /**
-   * Gets the number of time {@code byte[]} buffers have been used.
+   * @deprecated  Please use {@link Bytes#getBufferUses()} directly.
    */
+  @Deprecated(forRemoval = true)
   public static long getByteBufferUses() {
-    return bytesUses.get();
+    return Bytes.getBufferUses();
   }
 
   /**
-   * Gets the number of time {@code byte[]} buffers have been zero-filled on release.
+   * @deprecated  Please use {@link Bytes#getBufferZeroFills()} directly.
    */
+  @Deprecated(forRemoval = true)
   public static long getByteBufferZeroFills() {
-    return bytesZeroFills.get();
+    return Bytes.getBufferZeroFills();
   }
 
   /**
-   * Gets the number of {@code byte[]} buffers detected to have been garbage collected.
+   * @deprecated  Please use {@link Bytes#getBuffersCollected()} directly.
    */
+  @Deprecated(forRemoval = true)
   public static long getByteBuffersCollected() {
-    return bytesCollected.get();
+    return Bytes.getBuffersCollected();
   }
 
   /**
-   * Gets the number of {@code char[]} buffers instantiated.
+   * @deprecated  Please use {@link Chars#getBufferCreates()} directly.
    */
+  @Deprecated(forRemoval = true)
   public static long getCharBufferCreates() {
-    return charsCreates.get();
+    return Chars.getBufferCreates();
   }
 
   /**
-   * Gets the number of time {@code char[]} buffers have been used.
+   * @deprecated  Please use {@link Chars#getBufferUses()} directly.
    */
+  @Deprecated(forRemoval = true)
   public static long getCharBufferUses() {
-    return charsUses.get();
+    return Chars.getBufferUses();
   }
 
   /**
-   * Gets the number of time {@code char[]} buffers have been zero-filled on release.
+   * @deprecated  Please use {@link Chars#getBufferZeroFills()} directly.
    */
+  @Deprecated(forRemoval = true)
   public static long getCharBufferZeroFills() {
-    return charsZeroFills.get();
+    return Chars.getBufferZeroFills();
   }
 
   /**
-   * Gets the number of {@code char[]} buffers detected to have been garbage collected.
+   * @deprecated  Please use {@link Chars#getBuffersCollected()} directly.
    */
+  @Deprecated(forRemoval = true)
   public static long getCharBuffersCollected() {
-    return charsCollected.get();
+    return Chars.getBuffersCollected();
   }
 }
