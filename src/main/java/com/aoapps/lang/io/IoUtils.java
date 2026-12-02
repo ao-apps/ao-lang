@@ -111,6 +111,12 @@ public final class IoUtils {
     if (out == null) {
       throw new NullArgumentException("out");
     }
+    if (out instanceof StringBuilder) {
+      return copy(in, (StringBuilder) out);
+    }
+    if (out instanceof Writer) {
+      return copy(in, (Writer) out);
+    }
     return BufferManager.Chars.call(IOException.class, IOException::new, (buff, zeroFill) -> {
       long totalChars = 0;
       int numChars;
