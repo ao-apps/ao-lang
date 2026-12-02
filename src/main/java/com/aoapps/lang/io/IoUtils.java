@@ -32,6 +32,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Reader;
 import java.io.Writer;
+import java.util.Arrays;
 
 /**
  * I/O utilities.
@@ -208,12 +209,10 @@ public final class IoUtils {
           // End of file
           return false;
         }
-        int i = 0;
-        while (i < bytesRead) {
-          if (buff[i++] != contents[readPos++]) {
-            return false;
-          }
+        if (!Arrays.equals(buff, 0, bytesRead, contents, readPos, readPos + bytesRead)) {
+          return false;
         }
+        readPos += bytesRead;
       }
       // Next read must be end of file - otherwise file content longer than contents.
       return in.read() == -1;
