@@ -80,6 +80,10 @@ along with ao-lang.  If not, see <https://www.gnu.org/licenses/>.
                 single flag.  This would zero-fill the entire array even when only a small part of the array had been used.
               </li>
               <li>Improved temporal cache locality by using <code>addFirst(…)</code> and <code>pollFirst()</code>.</li>
+              <li>
+                Added functional buffer management methods <code>call(…)</code> and <code>run(…)</code>
+                with generic checked exception variants and <code>ZeroFill</code> tracking.
+              </li>
             </ol>
           </li>
         </ul>

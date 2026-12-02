@@ -23,11 +23,14 @@
 
 package com.aoapps.lang.util;
 
+import com.aoapps.lang.Throwables;
+import com.aoapps.lang.exception.WrappedException;
 import java.lang.ref.SoftReference;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 
 /**
  * {@link BufferManager} manages a reusable pool of {@code byte[]} and {@code char[]} buffers.
@@ -72,6 +75,137 @@ public final class BufferManager {
 
   static {
     assert BUFFER_SIZE <= Short.MAX_VALUE : "BUFFER_SIZE must be <= Short.MAX_VALUE to not break wire protocols.";
+  }
+
+  /**
+   * Tracks the zero-fill requirements within a buffer allocation.
+   * This is not thread-safe.
+   */
+  public static final class ZeroFill {
+
+    /**
+     * Starts at {@link Integer#MAX_VALUE} to detect if mark never called.
+     * If mark not called, will fall-back to full zeroing.
+     */
+    private int zeroLen = Integer.MAX_VALUE;
+
+    private ZeroFill() {}
+
+    /**
+     * Tracks zero-fill requirements.
+     *
+     * @param  len  The length of the array prefix to mark for zeroing.
+     *              Any negative value equivalent to zero, which can
+     *              help for end-of-file indicators.
+     *
+     * @return  The value of {@code len} parameter for inlining.
+     *
+     * @throws  IllegalArgumentException on len &gt; {@link BufferManager#BUFFER_SIZE}
+     */
+    public int mark(int len) throws IllegalArgumentException {
+      int effectiveLen;
+      if (len < 0) {
+        effectiveLen = 0;
+      } else {
+        if (len > BUFFER_SIZE) {
+          throw new IllegalArgumentException("len > BUFFER_SIZE (" + BUFFER_SIZE + "): " + len);
+        }
+        effectiveLen = len;
+      }
+      zeroLen = (zeroLen == Integer.MAX_VALUE) ? effectiveLen : Math.max(zeroLen, effectiveLen);
+      return len;
+    }
+
+    /**
+     * Indicates to not do any zero filling.  Override previous calls to {@link ZeroFill#mark(int)}.
+     * Subsequent calls to {@link ZeroFill#mark(int)} may again restore zero filling.
+     */
+    public void none() {
+      zeroLen = 0;
+    }
+
+    /**
+     * Indicates to zero-fill all.
+     */
+    public void all() {
+      zeroLen = BUFFER_SIZE;
+    }
+  }
+
+  /**
+   * A task that operates on a temporary pooled buffer and returns a result.
+   *
+   * @param <B>   The buffer array type (such as {@code byte[]} or {@code char[]})
+   * @param <R>   The result type
+   * @param <Ex>  The exception type thrown by the task
+   */
+  @FunctionalInterface
+  public interface BufferCallableE<B, R, Ex extends Throwable> {
+
+    /**
+     * Computes a result using the provided pooled buffer.
+     *
+     * <p>Callers must not retain a reference to {@code buff} after this method returns,
+     * as the buffer will be zero-filled and returned to the pool upon exit.</p>
+     *
+     * @param  buff      The temporary buffer of length {@link BufferManager#BUFFER_SIZE}
+     * @param  zeroFill  Tracker used to record zero-fill requirements
+     *
+     * @return  The computed result
+     *
+     * @throws  Ex  If unable to compute a result
+     */
+    R call(B buff, ZeroFill zeroFill) throws Ex;
+  }
+
+  /**
+   * A task that operates on a temporary pooled buffer and returns a result,
+   * without throwing checked exceptions.
+   *
+   * @param <B>  The buffer array type (such as {@code byte[]} or {@code char[]})
+   * @param <R>  The result type
+   */
+  @FunctionalInterface
+  public interface BufferCallable<B, R> extends BufferCallableE<B, R, RuntimeException> {
+
+    @Override
+    R call(B buff, ZeroFill zeroFill);
+  }
+
+  /**
+   * A task that operates on a temporary pooled buffer without returning a result.
+   *
+   * @param <B>   The buffer array type (such as {@code byte[]} or {@code char[]})
+   * @param <Ex>  The exception type thrown by the task
+   */
+  @FunctionalInterface
+  public interface BufferRunnableE<B, Ex extends Throwable> {
+
+    /**
+     * Performs an operation using the provided pooled buffer.
+     *
+     * <p>Callers must not retain a reference to {@code buff} after this method returns,
+     * as the buffer will be zero-filled and returned to the pool upon exit.</p>
+     *
+     * @param  buff      The temporary buffer of length {@link BufferManager#BUFFER_SIZE}
+     * @param  zeroFill  Tracker used to record zero-fill requirements
+     *
+     * @throws  Ex  If unable to complete the operation
+     */
+    void run(B buff, ZeroFill zeroFill) throws Ex;
+  }
+
+  /**
+   * A task that operates on a temporary pooled buffer without returning a result
+   * or throwing checked exceptions.
+   *
+   * @param <B>  The buffer array type (such as {@code byte[]} or {@code char[]})
+   */
+  @FunctionalInterface
+  public interface BufferRunnable<B> extends BufferRunnableE<B, RuntimeException> {
+
+    @Override
+    void run(B buff, ZeroFill zeroFill);
   }
 
   /**
@@ -154,6 +288,126 @@ public final class BufferManager {
         }
       }
       return false;
+    }
+
+    /**
+     * Gets a {@code byte[]} of length {@link BufferManager#BUFFER_SIZE} via {@link Bytes#get()},
+     * passes it to {@code callable}, and ensures the buffer is zero-filled according to
+     * {@link ZeroFill} and released via {@link Bytes#release(byte[], int)} upon exit.
+     *
+     * <p>If {@link ZeroFill#mark(int)}, {@link ZeroFill#none()}, or {@link ZeroFill#all()} is never
+     * called, or if any {@link Throwable} is thrown, the entire buffer will be zero-filled before
+     * release.</p>
+     *
+     * <p>Callers must not retain a reference to the buffer after {@code callable} completes.</p>
+     *
+     * @param  <R>         The return type of the callable
+     * @param  <Ex>        The exception type thrown by the callable
+     * @param  exClass     Throwables of this class are thrown directly
+     * @param  exSupplier  Throwables that are not instances of {@code exClass}, {@link Error}, or
+     *                     {@link RuntimeException} are wrapped via this function
+     * @param  callable    The task to execute with the temporary buffer
+     *
+     * @return  The result returned by {@code callable}
+     *
+     * @throws  Ex                If {@code callable} throws {@code Ex} or a wrapped checked exception
+     * @throws  Error             If {@code callable} throws an {@link Error}
+     * @throws  RuntimeException  If {@code callable} throws a {@link RuntimeException}
+     *
+     * @see  Throwables#wrap(java.lang.Throwable, java.lang.Class, java.util.function.Function)
+     */
+    public static <R, Ex extends Throwable> R call(
+        Class<? extends Ex> exClass,
+        Function<? super Throwable, ? extends Ex> exSupplier,
+        BufferCallableE<byte[], R, Ex> callable
+    ) throws Ex {
+      ZeroFill zeroFill = new ZeroFill();
+      byte[] buff = get();
+      try {
+        return callable.call(buff, zeroFill);
+      } catch (Throwable t) {
+        zeroFill.all();
+        throw Throwables.wrap(t, exClass, exSupplier);
+      } finally {
+        int zeroLen = zeroFill.zeroLen;
+        release(buff, (zeroLen == Integer.MAX_VALUE) ? BufferManager.BUFFER_SIZE : zeroLen);
+      }
+    }
+
+    /**
+     * Gets a {@code byte[]} of length {@link BufferManager#BUFFER_SIZE} via {@link Bytes#get()},
+     * passes it to {@code callable}, and ensures the buffer is zero-filled according to
+     * {@link ZeroFill} and released via {@link Bytes#release(byte[], int)} upon exit.
+     *
+     * <p>If {@link ZeroFill#mark(int)}, {@link ZeroFill#none()}, or {@link ZeroFill#all()} is never
+     * called, or if any {@link Throwable} is thrown, the entire buffer will be zero-filled before
+     * release.</p>
+     *
+     * <p>Callers must not retain a reference to the buffer after {@code callable} completes.</p>
+     *
+     * @param  <R>       The return type of the callable
+     * @param  callable  The task to execute with the temporary buffer
+     *
+     * @return  The result returned by {@code callable}
+     *
+     * @see  Bytes#call(java.lang.Class, java.util.function.Function, com.aoapps.lang.util.BufferManager.BufferCallableE)
+     */
+    public static <R> R call(BufferCallable<byte[], R> callable) {
+      return call(RuntimeException.class, WrappedException::new, callable);
+    }
+
+    /**
+     * Gets a {@code byte[]} of length {@link BufferManager#BUFFER_SIZE} via {@link Bytes#get()},
+     * passes it to {@code runnable}, and ensures the buffer is zero-filled according to
+     * {@link ZeroFill} and released via {@link Bytes#release(byte[], int)} upon exit.
+     *
+     * <p>If {@link ZeroFill#mark(int)}, {@link ZeroFill#none()}, or {@link ZeroFill#all()} is never
+     * called, or if any {@link Throwable} is thrown, the entire buffer will be zero-filled before
+     * release.</p>
+     *
+     * <p>Callers must not retain a reference to the buffer after {@code runnable} completes.</p>
+     *
+     * @param  <Ex>        The exception type thrown by the runnable
+     * @param  exClass     Throwables of this class are thrown directly
+     * @param  exSupplier  Throwables that are not instances of {@code exClass}, {@link Error}, or
+     *                     {@link RuntimeException} are wrapped via this function
+     * @param  runnable    The task to execute with the temporary buffer
+     *
+     * @throws  Ex                If {@code runnable} throws {@code Ex} or a wrapped checked exception
+     * @throws  Error             If {@code runnable} throws an {@link Error}
+     * @throws  RuntimeException  If {@code runnable} throws a {@link RuntimeException}
+     *
+     * @see  Bytes#call(java.lang.Class, java.util.function.Function, com.aoapps.lang.util.BufferManager.BufferCallableE)
+     * @see  Throwables#wrap(java.lang.Throwable, java.lang.Class, java.util.function.Function)
+     */
+    public static <Ex extends Throwable> void run(
+        Class<? extends Ex> exClass,
+        Function<? super Throwable, ? extends Ex> exSupplier,
+        BufferRunnableE<byte[], Ex> runnable
+    ) throws Ex {
+      call(exClass, exSupplier, (buff, zeroFill) -> {
+        runnable.run(buff, zeroFill);
+        return null;
+      });
+    }
+
+    /**
+     * Gets a {@code byte[]} of length {@link BufferManager#BUFFER_SIZE} via {@link Bytes#get()},
+     * passes it to {@code runnable}, and ensures the buffer is zero-filled according to
+     * {@link ZeroFill} and released via {@link Bytes#release(byte[], int)} upon exit.
+     *
+     * <p>If {@link ZeroFill#mark(int)}, {@link ZeroFill#none()}, or {@link ZeroFill#all()} is never
+     * called, or if any {@link Throwable} is thrown, the entire buffer will be zero-filled before
+     * release.</p>
+     *
+     * <p>Callers must not retain a reference to the buffer after {@code runnable} completes.</p>
+     *
+     * @param  runnable  The task to execute with the temporary buffer
+     *
+     * @see  Bytes#run(java.lang.Class, java.util.function.Function, com.aoapps.lang.util.BufferManager.BufferRunnableE)
+     */
+    public static void run(BufferRunnable<byte[]> runnable) {
+      run(RuntimeException.class, WrappedException::new, runnable);
     }
 
     /**
@@ -265,6 +519,126 @@ public final class BufferManager {
         }
       }
       return false;
+    }
+
+    /**
+     * Gets a {@code char[]} of length {@link BufferManager#BUFFER_SIZE} via {@link Chars#get()},
+     * passes it to {@code callable}, and ensures the buffer is zero-filled according to
+     * {@link ZeroFill} and released via {@link Chars#release(char[], int)} upon exit.
+     *
+     * <p>If {@link ZeroFill#mark(int)}, {@link ZeroFill#none()}, or {@link ZeroFill#all()} is never
+     * called, or if any {@link Throwable} is thrown, the entire buffer will be zero-filled before
+     * release.</p>
+     *
+     * <p>Callers must not retain a reference to the buffer after {@code callable} completes.</p>
+     *
+     * @param  <R>         The return type of the callable
+     * @param  <Ex>        The exception type thrown by the callable
+     * @param  exClass     Throwables of this class are thrown directly
+     * @param  exSupplier  Throwables that are not instances of {@code exClass}, {@link Error}, or
+     *                     {@link RuntimeException} are wrapped via this function
+     * @param  callable    The task to execute with the temporary buffer
+     *
+     * @return  The result returned by {@code callable}
+     *
+     * @throws  Ex                If {@code callable} throws {@code Ex} or a wrapped checked exception
+     * @throws  Error             If {@code callable} throws an {@link Error}
+     * @throws  RuntimeException  If {@code callable} throws a {@link RuntimeException}
+     *
+     * @see  Throwables#wrap(java.lang.Throwable, java.lang.Class, java.util.function.Function)
+     */
+    public static <R, Ex extends Throwable> R call(
+        Class<? extends Ex> exClass,
+        Function<? super Throwable, ? extends Ex> exSupplier,
+        BufferCallableE<char[], R, Ex> callable
+    ) throws Ex {
+      ZeroFill zeroFill = new ZeroFill();
+      char[] buff = get();
+      try {
+        return callable.call(buff, zeroFill);
+      } catch (Throwable t) {
+        zeroFill.all();
+        throw Throwables.wrap(t, exClass, exSupplier);
+      } finally {
+        int zeroLen = zeroFill.zeroLen;
+        release(buff, (zeroLen == Integer.MAX_VALUE) ? BufferManager.BUFFER_SIZE : zeroLen);
+      }
+    }
+
+    /**
+     * Gets a {@code char[]} of length {@link BufferManager#BUFFER_SIZE} via {@link Chars#get()},
+     * passes it to {@code callable}, and ensures the buffer is zero-filled according to
+     * {@link ZeroFill} and released via {@link Chars#release(char[], int)} upon exit.
+     *
+     * <p>If {@link ZeroFill#mark(int)}, {@link ZeroFill#none()}, or {@link ZeroFill#all()} is never
+     * called, or if any {@link Throwable} is thrown, the entire buffer will be zero-filled before
+     * release.</p>
+     *
+     * <p>Callers must not retain a reference to the buffer after {@code callable} completes.</p>
+     *
+     * @param  <R>       The return type of the callable
+     * @param  callable  The task to execute with the temporary buffer
+     *
+     * @return  The result returned by {@code callable}
+     *
+     * @see  Chars#call(java.lang.Class, java.util.function.Function, com.aoapps.lang.util.BufferManager.BufferCallableE)
+     */
+    public static <R> R call(BufferCallable<char[], R> callable) {
+      return call(RuntimeException.class, WrappedException::new, callable);
+    }
+
+    /**
+     * Gets a {@code char[]} of length {@link BufferManager#BUFFER_SIZE} via {@link Chars#get()},
+     * passes it to {@code runnable}, and ensures the buffer is zero-filled according to
+     * {@link ZeroFill} and released via {@link Chars#release(char[], int)} upon exit.
+     *
+     * <p>If {@link ZeroFill#mark(int)}, {@link ZeroFill#none()}, or {@link ZeroFill#all()} is never
+     * called, or if any {@link Throwable} is thrown, the entire buffer will be zero-filled before
+     * release.</p>
+     *
+     * <p>Callers must not retain a reference to the buffer after {@code runnable} completes.</p>
+     *
+     * @param  <Ex>        The exception type thrown by the runnable
+     * @param  exClass     Throwables of this class are thrown directly
+     * @param  exSupplier  Throwables that are not instances of {@code exClass}, {@link Error}, or
+     *                     {@link RuntimeException} are wrapped via this function
+     * @param  runnable    The task to execute with the temporary buffer
+     *
+     * @throws  Ex                If {@code runnable} throws {@code Ex} or a wrapped checked exception
+     * @throws  Error             If {@code runnable} throws an {@link Error}
+     * @throws  RuntimeException  If {@code runnable} throws a {@link RuntimeException}
+     *
+     * @see  Chars#call(java.lang.Class, java.util.function.Function, com.aoapps.lang.util.BufferManager.BufferCallableE)
+     * @see  Throwables#wrap(java.lang.Throwable, java.lang.Class, java.util.function.Function)
+     */
+    public static <Ex extends Throwable> void run(
+        Class<? extends Ex> exClass,
+        Function<? super Throwable, ? extends Ex> exSupplier,
+        BufferRunnableE<char[], Ex> runnable
+    ) throws Ex {
+      call(exClass, exSupplier, (buff, zeroFill) -> {
+        runnable.run(buff, zeroFill);
+        return null;
+      });
+    }
+
+    /**
+     * Gets a {@code char[]} of length {@link BufferManager#BUFFER_SIZE} via {@link Chars#get()},
+     * passes it to {@code runnable}, and ensures the buffer is zero-filled according to
+     * {@link ZeroFill} and released via {@link Chars#release(char[], int)} upon exit.
+     *
+     * <p>If {@link ZeroFill#mark(int)}, {@link ZeroFill#none()}, or {@link ZeroFill#all()} is never
+     * called, or if any {@link Throwable} is thrown, the entire buffer will be zero-filled before
+     * release.</p>
+     *
+     * <p>Callers must not retain a reference to the buffer after {@code runnable} completes.</p>
+     *
+     * @param  runnable  The task to execute with the temporary buffer
+     *
+     * @see  Chars#run(java.lang.Class, java.util.function.Function, com.aoapps.lang.util.BufferManager.BufferRunnableE)
+     */
+    public static void run(BufferRunnable<char[]> runnable) {
+      run(RuntimeException.class, WrappedException::new, runnable);
     }
 
     /**
