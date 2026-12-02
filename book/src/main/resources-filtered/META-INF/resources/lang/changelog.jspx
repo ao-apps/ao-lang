@@ -79,6 +79,7 @@ along with ao-lang.  If not, see <https://www.gnu.org/licenses/>.
                 The release methods now accept the number of array elements to zero.  Previously, the zero-fill was a
                 single flag.  This would zero-fill the entire array even when only a small part of the array had been used.
               </li>
+              <li>Improved temporal cache locality by using <code>addFirst(…)</code> and <code>pollFirst()</code>.</li>
             </ol>
           </li>
         </ul>

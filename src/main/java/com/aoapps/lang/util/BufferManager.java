@@ -105,7 +105,7 @@ public final class BufferManager {
       uses.getAndIncrement();
       Deque<SoftReference<byte[]>> deque = buffers.get();
       while (true) {
-        SoftReference<byte[]> bufferRef = deque.poll();
+        SoftReference<byte[]> bufferRef = deque.pollFirst();
         if (bufferRef != null) {
           byte[] buffer = bufferRef.get();
           if (buffer != null) {
@@ -144,7 +144,7 @@ public final class BufferManager {
         zeroFills.getAndIncrement();
         Arrays.fill(buffer, 0, zeroFillLen, (byte) 0);
       }
-      deque.add(new SoftReference<>(buffer));
+      deque.addFirst(new SoftReference<>(buffer));
     }
 
     private static boolean inQueue(Iterable<SoftReference<byte[]>> myBytes, byte[] buffer) {
@@ -216,7 +216,7 @@ public final class BufferManager {
       uses.getAndIncrement();
       Deque<SoftReference<char[]>> deque = buffers.get();
       while (true) {
-        SoftReference<char[]> bufferRef = deque.poll();
+        SoftReference<char[]> bufferRef = deque.pollFirst();
         if (bufferRef != null) {
           char[] buffer = bufferRef.get();
           if (buffer != null) {
@@ -255,7 +255,7 @@ public final class BufferManager {
         zeroFills.getAndIncrement();
         Arrays.fill(buffer, 0, zeroFillLen, (char) 0);
       }
-      deque.add(new SoftReference<>(buffer));
+      deque.addFirst(new SoftReference<>(buffer));
     }
 
     private static boolean inQueue(Iterable<SoftReference<char[]>> myChars, char[] buffer) {
