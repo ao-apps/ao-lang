@@ -58,6 +58,8 @@ import java.util.function.Function;
  *
  * @author  AO Industries, Inc.
  */
+// Java 21: Consider consequences of virtual threads, possibly just allocate new buffers and never reuse,
+//          or limit the number that might be kept per thread.  Release could still zero just for heap hygiene.
 public final class BufferManager {
 
   /** Make no instances. */
@@ -223,10 +225,10 @@ public final class BufferManager {
     //
     // Various statistics
     //
-    private static final AtomicLong creates = new AtomicLong();
-    private static final AtomicLong uses = new AtomicLong();
-    private static final AtomicLong zeroFills = new AtomicLong();
-    private static final AtomicLong collected = new AtomicLong();
+    private static final LongAdder creates = new LongAdder();
+    private static final LongAdder uses = new LongAdder();
+    private static final LongAdder zeroFills = new LongAdder();
+    private static final LongAdder collected = new LongAdder();
 
     /**
      * Gets a {@code byte[]} of length {@link BufferManager#BUFFER_SIZE} that may
@@ -236,7 +238,7 @@ public final class BufferManager {
      * The buffer is not necessarily zero-filled and may contain data from a previous use.
      */
     public static byte[] get() {
-      uses.getAndIncrement();
+      uses.increment();
       Deque<SoftReference<byte[]>> deque = buffers.get();
       while (true) {
         SoftReference<byte[]> bufferRef = deque.pollFirst();
@@ -267,7 +269,7 @@ public final class BufferManager {
         throw new IllegalArgumentException();
       }
       if (zeroFillLen < 0) {
-        throw new IllegalArgumentException("zeroFillLen < 0:" + zeroFillLen);
+        throw new IllegalArgumentException("zeroFillLen < 0: " + zeroFillLen);
       }
       if (zeroFillLen > BUFFER_SIZE) {
         throw new IllegalArgumentException("zeroFillLen > BUFFER_SIZE (" + BUFFER_SIZE + "):" + zeroFillLen);
@@ -454,10 +456,10 @@ public final class BufferManager {
     //
     // Various statistics
     //
-    private static final AtomicLong creates = new AtomicLong();
-    private static final AtomicLong uses = new AtomicLong();
-    private static final AtomicLong zeroFills = new AtomicLong();
-    private static final AtomicLong collected = new AtomicLong();
+    private static final LongAdder creates = new LongAdder();
+    private static final LongAdder uses = new LongAdder();
+    private static final LongAdder zeroFills = new LongAdder();
+    private static final LongAdder collected = new LongAdder();
 
     /**
      * Gets a {@code char[]} of length {@link BufferManager#BUFFER_SIZE} that may
@@ -498,7 +500,7 @@ public final class BufferManager {
         throw new IllegalArgumentException();
       }
       if (zeroFillLen < 0) {
-        throw new IllegalArgumentException("zeroFillLen < 0:" + zeroFillLen);
+        throw new IllegalArgumentException("zeroFillLen < 0: " + zeroFillLen);
       }
       if (zeroFillLen > BUFFER_SIZE) {
         throw new IllegalArgumentException("zeroFillLen > BUFFER_SIZE (" + BUFFER_SIZE + "):" + zeroFillLen);
