@@ -1,6 +1,6 @@
 /*
  * ao-lang - Minimal Java library with no external dependencies shared by many other projects.
- * Copyright (C) 2007, 2008, 2009, 2010, 2011, 2013, 2016, 2017, 2018, 2019, 2020, 2021, 2022  AO Industries, Inc.
+ * Copyright (C) 2007, 2008, 2009, 2010, 2011, 2013, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2026  AO Industries, Inc.
  *     support@aoindustries.com
  *     7262 Bull Pen Cir
  *     Mobile, AL 36695
@@ -69,23 +69,17 @@ public class ProcessResult {
     final String[] stderrWrapper = new String[1];
     final IOException[] stderrException = new IOException[1];
     Thread stderrThread = new Thread(() -> {
-      StringBuilder stderrBuilder = null; // Instantiated when first needed
+      StringBuilder stderrBuilder = new StringBuilder();
       try {
         try (Reader stderrIn = new InputStreamReader(process.getErrorStream(), charset)) {
-          char[] buff = BufferManager.getChars();
-          try {
+          BufferManager.Chars.run(IOException.class, IOException::new, (buff, zeroFill) -> {
             int count;
-            while ((count = stderrIn.read(buff, 0, BufferManager.BUFFER_SIZE)) != -1) {
+            while ((count = zeroFill.mark(stderrIn.read(buff, 0, BufferManager.BUFFER_SIZE))) != -1) {
               if (count > 0) {
-                if (stderrBuilder == null) {
-                  stderrBuilder = new StringBuilder(Math.max(count, 16));
-                }
                 stderrBuilder.append(buff, 0, count);
               }
             }
-          } finally {
-            BufferManager.release(buff, false);
-          }
+          });
         }
       } catch (IOException exc) {
         synchronized (stderrException) {
@@ -93,7 +87,7 @@ public class ProcessResult {
         }
       } finally {
         synchronized (stderrWrapper) {
-          stderrWrapper[0] = stderrBuilder == null ? "" : stderrBuilder.toString();
+          stderrWrapper[0] = stderrBuilder.toString();
         }
       }
     });
@@ -101,24 +95,18 @@ public class ProcessResult {
 
     try {
       // Read stdout in current thread
-      StringBuilder stdoutBuilder = null; // Instantiated when first needed
+      StringBuilder stdoutBuilder = new StringBuilder();
       IOException stdoutException = null;
       try {
         try (Reader stdoutIn = new InputStreamReader(process.getInputStream(), charset)) {
-          char[] buff = BufferManager.getChars();
-          try {
+          BufferManager.Chars.run(IOException.class, IOException::new, (buff, zeroFill) -> {
             int count;
-            while ((count = stdoutIn.read(buff, 0, BufferManager.BUFFER_SIZE)) != -1) {
+            while ((count = zeroFill.mark(stdoutIn.read(buff, 0, BufferManager.BUFFER_SIZE))) != -1) {
               if (count > 0) {
-                if (stdoutBuilder == null) {
-                  stdoutBuilder = new StringBuilder(Math.max(count, 16));
-                }
                 stdoutBuilder.append(buff, 0, count);
               }
             }
-          } finally {
-            BufferManager.release(buff, false);
-          }
+          });
         }
       } catch (IOException exc) {
         stdoutException = exc;

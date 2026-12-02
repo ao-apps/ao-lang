@@ -1,6 +1,6 @@
 /*
  * ao-lang - Minimal Java library with no external dependencies shared by many other projects.
- * Copyright (C) 2011, 2012, 2013, 2015, 2016, 2017, 2020, 2021, 2022, 2025  AO Industries, Inc.
+ * Copyright (C) 2011, 2012, 2013, 2015, 2016, 2017, 2020, 2021, 2022, 2025, 2026  AO Industries, Inc.
  *     support@aoindustries.com
  *     7262 Bull Pen Cir
  *     Mobile, AL 36695
@@ -59,15 +59,14 @@ public final class IoUtils {
    *
    * @return  the number of bytes copied
    *
-   * @see  BufferManager#getBytes()
+   * @see  BufferManager.Bytes#call(java.lang.Class, java.util.function.Function, com.aoapps.lang.util.BufferManager.BufferCallableE)
    */
   // Note: Copied to ao-ant-tasks:IoUtils.java, but without using BufferManager
   public static long copy(InputStream in, OutputStream out, boolean flush) throws IOException {
-    byte[] buff = BufferManager.getBytes();
-    try {
+    return BufferManager.Bytes.call(IOException.class, IOException::new, (buff, zeroFill) -> {
       long totalBytes = 0;
       int numBytes;
-      while ((numBytes = in.read(buff, 0, BufferManager.BUFFER_SIZE)) != -1) {
+      while ((numBytes = zeroFill.mark(in.read(buff, 0, BufferManager.BUFFER_SIZE))) != -1) {
         out.write(buff, 0, numBytes);
         if (flush) {
           out.flush();
@@ -75,40 +74,35 @@ public final class IoUtils {
         totalBytes += numBytes;
       }
       return totalBytes;
-    } finally {
-      BufferManager.release(buff, false);
-    }
+    });
   }
 
   /**
    * Copies all information from one stream to another.  Internally reuses thread-local
    * buffers to avoid initial buffer zeroing cost and later garbage collection overhead.
    *
-   * @return  the number of bytes copied
+   * @return  the number of characters copied
    *
-   * @see  BufferManager#getChars()
+   * @see  BufferManager.Chars#call(java.lang.Class, java.util.function.Function, com.aoapps.lang.util.BufferManager.BufferCallableE)
    */
   public static long copy(Reader in, Writer out) throws IOException {
-    char[] buff = BufferManager.getChars();
-    try {
+    return BufferManager.Chars.call(IOException.class, IOException::new, (buff, zeroFill) -> {
       long totalChars = 0;
       int numChars;
-      while ((numChars = in.read(buff, 0, BufferManager.BUFFER_SIZE)) != -1) {
+      while ((numChars = zeroFill.mark(in.read(buff, 0, BufferManager.BUFFER_SIZE))) != -1) {
         out.write(buff, 0, numChars);
         totalChars += numChars;
       }
       return totalChars;
-    } finally {
-      BufferManager.release(buff, false);
-    }
+    });
   }
 
   /**
    * Copies all information from one stream to an appendable.
    *
-   * @return  the number of bytes copied
+   * @return  the number of characters copied
    *
-   * @see  BufferManager#getChars()
+   * @see  BufferManager.Chars#call(java.lang.Class, java.util.function.Function, com.aoapps.lang.util.BufferManager.BufferCallableE)
    */
   public static long copy(Reader in, Appendable out) throws IOException {
     if (in == null) {
@@ -117,41 +111,35 @@ public final class IoUtils {
     if (out == null) {
       throw new NullArgumentException("out");
     }
-    char[] buff = BufferManager.getChars();
-    try {
+    return BufferManager.Chars.call(IOException.class, IOException::new, (buff, zeroFill) -> {
       long totalChars = 0;
       int numChars;
-      while ((numChars = in.read(buff, 0, BufferManager.BUFFER_SIZE)) != -1) {
+      while ((numChars = zeroFill.mark(in.read(buff, 0, BufferManager.BUFFER_SIZE))) != -1) {
         out.append(new String(buff, 0, numChars));
         totalChars += numChars;
       }
       return totalChars;
-    } finally {
-      BufferManager.release(buff, false);
-    }
+    });
   }
 
   /**
    * Copies all information from one stream to another.  Internally reuses thread-local
    * buffers to avoid initial buffer zeroing cost and later garbage collection overhead.
    *
-   * @return  the number of bytes copied
+   * @return  the number of characters copied
    *
-   * @see  BufferManager#getChars()
+   * @see  BufferManager.Chars#call(java.lang.Class, java.util.function.Function, com.aoapps.lang.util.BufferManager.BufferCallableE)
    */
   public static long copy(Reader in, StringBuilder out) throws IOException {
-    char[] buff = BufferManager.getChars();
-    try {
+    return BufferManager.Chars.call(IOException.class, IOException::new, (buff, zeroFill) -> {
       long totalChars = 0;
       int numChars;
-      while ((numChars = in.read(buff, 0, BufferManager.BUFFER_SIZE)) != -1) {
+      while ((numChars = zeroFill.mark(in.read(buff, 0, BufferManager.BUFFER_SIZE))) != -1) {
         out.append(buff, 0, numChars);
         totalChars += numChars;
       }
       return totalChars;
-    } finally {
-      BufferManager.release(buff, false);
-    }
+    });
   }
 
   /**
@@ -200,12 +188,11 @@ public final class IoUtils {
    */
   public static boolean contentEquals(InputStream in, byte[] contents) throws IOException {
     final int contentLen = contents.length;
-    final byte[] buff = BufferManager.getBytes();
-    try {
+    return BufferManager.Bytes.call(IOException.class, IOException::new, (buff, zeroFill) -> {
       int readPos = 0;
       while (readPos < contentLen) {
         int bytesRemaining = contentLen - readPos;
-        int bytesRead = in.read(buff, 0, bytesRemaining > BufferManager.BUFFER_SIZE ? BufferManager.BUFFER_SIZE : bytesRemaining);
+        int bytesRead = zeroFill.mark(in.read(buff, 0, bytesRemaining > BufferManager.BUFFER_SIZE ? BufferManager.BUFFER_SIZE : bytesRemaining));
         if (bytesRead == -1) {
           // End of file
           return false;
@@ -219,9 +206,7 @@ public final class IoUtils {
       }
       // Next read must be end of file - otherwise file content longer than contents.
       return in.read() == -1;
-    } finally {
-      BufferManager.release(buff, false);
-    }
+    });
   }
 
   // <editor-fold desc="byte[] manipulation methods">

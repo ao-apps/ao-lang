@@ -42,7 +42,9 @@ public final class WriterOutputStream extends OutputStream implements NoClose {
    * The conversions are done in this buffer for minimal memory allocation.
    * Released on close.
    */
-  private char[] buff = BufferManager.getChars();
+  private char[] buff = BufferManager.Chars.get();
+
+  private int zeroLen;
 
   /**
    * Create a new PrintWriter, without automatic line flushing.
@@ -62,10 +64,14 @@ public final class WriterOutputStream extends OutputStream implements NoClose {
   @Override
   public void close() throws IOException {
     synchronized (this) {
-      out.close();
-      if (buff != null) {
-        BufferManager.release(buff, false);
-        buff = null;
+      try {
+        out.close();
+      } finally {
+        if (buff != null) {
+          char[] toRelease = buff;
+          buff = null;
+          BufferManager.Chars.release(toRelease, zeroLen);
+        }
       }
     }
   }
@@ -87,6 +93,7 @@ public final class WriterOutputStream extends OutputStream implements NoClose {
         if (blockSize > BufferManager.BUFFER_SIZE) {
           blockSize = BufferManager.BUFFER_SIZE;
         }
+        zeroLen = Math.max(zeroLen, blockSize);
         for (int cpos = 0; cpos < blockSize; cpos++) {
           buff[cpos] = (char) b[off + (pos++)];
         }

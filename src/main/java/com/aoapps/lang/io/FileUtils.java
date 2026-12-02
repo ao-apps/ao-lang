@@ -1,6 +1,6 @@
 /*
  * ao-lang - Minimal Java library with no external dependencies shared by many other projects.
- * Copyright (C) 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2024, 2025  AO Industries, Inc.
+ * Copyright (C) 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2024, 2025, 2026  AO Industries, Inc.
  *     support@aoindustries.com
  *     7262 Bull Pen Cir
  *     Mobile, AL 36695
@@ -494,15 +494,12 @@ public final class FileUtils {
     long len = file.length();
     StringBuilder sb = len > 0 && len <= Integer.MAX_VALUE ? new StringBuilder((int) len) : new StringBuilder();
     try (Reader in = new InputStreamReader(new FileInputStream(file), charset)) {
-      char[] buff = BufferManager.getChars();
-      try {
+      BufferManager.Chars.run(IOException.class, IOException::new, (buff, zeroFill) -> {
         int numChars;
-        while ((numChars = in.read(buff, 0, BufferManager.BUFFER_SIZE)) != -1) {
+        while ((numChars = zeroFill.mark(in.read(buff, 0, BufferManager.BUFFER_SIZE))) != -1) {
           sb.append(buff, 0, numChars);
         }
-      } finally {
-        BufferManager.release(buff, false);
-      }
+      });
     }
     return sb.toString();
   }
