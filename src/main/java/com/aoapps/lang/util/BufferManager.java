@@ -29,7 +29,7 @@ import java.lang.ref.SoftReference;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 
 /**
@@ -247,9 +247,9 @@ public final class BufferManager {
           if (buffer != null) {
             return buffer;
           }
-          collected.getAndIncrement();
+          collected.increment();
         } else {
-          creates.getAndIncrement();
+          creates.increment();
           return new byte[BUFFER_SIZE];
         }
       }
@@ -277,7 +277,7 @@ public final class BufferManager {
       Deque<SoftReference<byte[]>> deque = buffers.get();
       assert !inQueue(deque, buffer); // Error if already in the buffer list
       if (zeroFillLen > 0) {
-        zeroFills.getAndIncrement();
+        zeroFills.increment();
         Arrays.fill(buffer, 0, zeroFillLen, (byte) 0);
       }
       deque.addFirst(new SoftReference<>(buffer));
@@ -416,28 +416,28 @@ public final class BufferManager {
      * Gets the number of {@code byte[]} buffers instantiated.
      */
     public static long getBufferCreates() {
-      return creates.get();
+      return creates.longValue();
     }
 
     /**
      * Gets the number of times {@code byte[]} buffers have been used.
      */
     public static long getBufferUses() {
-      return uses.get();
+      return uses.longValue();
     }
 
     /**
      * Gets the number of times {@code byte[]} buffers have been at least partially zero-filled on release.
      */
     public static long getBufferZeroFills() {
-      return zeroFills.get();
+      return zeroFills.longValue();
     }
 
     /**
      * Gets the number of {@code byte[]} buffers detected to have been garbage collected.
      */
     public static long getBuffersCollected() {
-      return collected.get();
+      return collected.longValue();
     }
   }
 
@@ -469,7 +469,7 @@ public final class BufferManager {
      * The buffer is not necessarily zero-filled and may contain data from a previous use.
      */
     public static char[] get() {
-      uses.getAndIncrement();
+      uses.increment();
       Deque<SoftReference<char[]>> deque = buffers.get();
       while (true) {
         SoftReference<char[]> bufferRef = deque.pollFirst();
@@ -478,9 +478,9 @@ public final class BufferManager {
           if (buffer != null) {
             return buffer;
           }
-          collected.getAndIncrement();
+          collected.increment();
         } else {
-          creates.getAndIncrement();
+          creates.increment();
           return new char[BUFFER_SIZE];
         }
       }
@@ -508,7 +508,7 @@ public final class BufferManager {
       Deque<SoftReference<char[]>> deque = buffers.get();
       assert !inQueue(deque, buffer); // Error if already in the buffer list
       if (zeroFillLen > 0) {
-        zeroFills.getAndIncrement();
+        zeroFills.increment();
         Arrays.fill(buffer, 0, zeroFillLen, (char) 0);
       }
       deque.addFirst(new SoftReference<>(buffer));
@@ -647,28 +647,28 @@ public final class BufferManager {
      * Gets the number of {@code char[]} buffers instantiated.
      */
     public static long getBufferCreates() {
-      return creates.get();
+      return creates.longValue();
     }
 
     /**
      * Gets the number of times {@code char[]} buffers have been used.
      */
     public static long getBufferUses() {
-      return uses.get();
+      return uses.longValue();
     }
 
     /**
      * Gets the number of times {@code char[]} buffers have been at least partially zero-filled on release.
      */
     public static long getBufferZeroFills() {
-      return zeroFills.get();
+      return zeroFills.longValue();
     }
 
     /**
      * Gets the number of {@code char[]} buffers detected to have been garbage collected.
      */
     public static long getBuffersCollected() {
-      return collected.get();
+      return collected.longValue();
     }
   }
 
