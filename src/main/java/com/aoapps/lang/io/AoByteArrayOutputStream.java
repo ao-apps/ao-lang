@@ -1,6 +1,6 @@
 /*
  * ao-lang - Minimal Java library with no external dependencies shared by many other projects.
- * Copyright (C) 2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2013, 2016, 2017, 2021, 2022  AO Industries, Inc.
+ * Copyright (C) 2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2013, 2016, 2017, 2021, 2022, 2026  AO Industries, Inc.
  *     support@aoindustries.com
  *     7262 Bull Pen Cir
  *     Mobile, AL 36695
@@ -54,14 +54,17 @@ public class AoByteArrayOutputStream extends ByteArrayOutputStream {
   /**
    * Writes a portion of the contents of the buffer to another byte stream.
    */
+  // Java 21: Copy array for virtual threads like in super.writeTo(out)
   public synchronized void writeTo(OutputStream out, int off, int len) throws IOException {
     out.write(buf, off, len);
   }
 
+  // Java 21: Copy array for virtual threads like in super.writeTo(out)
   public synchronized void writeTo(RandomAccessFile raf) throws IOException {
     raf.write(buf, 0, count);
   }
 
+  // Java 21: Copy array for virtual threads like in super.writeTo(out)
   public synchronized void writeTo(RandomAccessFile raf, int off, int len) throws IOException {
     raf.write(buf, off, len);
   }
