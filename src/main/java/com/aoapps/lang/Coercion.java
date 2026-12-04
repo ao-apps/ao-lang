@@ -1,6 +1,6 @@
 /*
  * ao-lang - Minimal Java library with no external dependencies shared by many other projects.
- * Copyright (C) 2013, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024  AO Industries, Inc.
+ * Copyright (C) 2013, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2026  AO Industries, Inc.
  *     support@aoindustries.com
  *     7262 Bull Pen Cir
  *     Mobile, AL 36695
@@ -34,6 +34,7 @@ import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.logging.Level;
@@ -154,6 +155,7 @@ public final class Coercion {
    * Registers a new coercion optimizer.
    */
   public static void registerOptimizer(CoercionOptimizer optimizer) {
+    Objects.requireNonNull(optimizer);
     synchronized (optimizersLock) {
       CoercionOptimizer[] newOptimizer = Arrays.copyOf(optimizers, optimizers.length + 1);
       newOptimizer[newOptimizer.length - 1] = optimizer;

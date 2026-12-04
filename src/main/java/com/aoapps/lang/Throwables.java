@@ -26,6 +26,7 @@ package com.aoapps.lang;
 import com.aoapps.lang.concurrent.ExecutionExceptions;
 import com.aoapps.lang.exception.WrappedError;
 import com.aoapps.lang.exception.WrappedException;
+import java.util.Objects;
 import java.util.ServiceLoader;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -308,6 +309,8 @@ public final class Throwables {
       Class<Ex> exClass,
       ThrowableSurrogateFactory<Ex> factory
   ) {
+    Objects.requireNonNull(exClass);
+    Objects.requireNonNull(factory);
     if (surrogateFactories.putIfAbsent(exClass, factory) != null) {
       throw new IllegalStateException("Surrogate factory is already registered for " + exClass.getName());
     }
