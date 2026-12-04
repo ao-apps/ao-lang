@@ -1,6 +1,6 @@
 /*
  * ao-lang - Minimal Java library with no external dependencies shared by many other projects.
- * Copyright (C) 2010, 2011, 2016, 2017, 2018, 2019, 2020, 2021, 2022  AO Industries, Inc.
+ * Copyright (C) 2010, 2011, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2026  AO Industries, Inc.
  *     support@aoindustries.com
  *     7262 Bull Pen Cir
  *     Mobile, AL 36695
@@ -25,6 +25,8 @@ package com.aoapps.lang.i18n;
 
 import com.aoapps.lang.RunnableE;
 import com.aoapps.lang.concurrent.CallableE;
+import com.aoapps.lang.concurrent.TaskWrappers;
+import com.aoapps.lang.concurrent.ThreadLocalTaskWrapper;
 import com.aoapps.lang.i18n.impl.ThreadLocaleImpl;
 import java.util.Locale;
 import java.util.concurrent.Callable;
@@ -184,5 +186,9 @@ public final class ThreadLocale {
   @Deprecated
   public static <V> V set(Locale locale, Supplier<V> supplier) {
     return set(locale, (java.util.function.Supplier<V>) supplier);
+  }
+
+  static {
+    TaskWrappers.register(new ThreadLocalTaskWrapper(ThreadLocaleImpl.locale));
   }
 }

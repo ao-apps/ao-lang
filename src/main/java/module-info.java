@@ -68,4 +68,5 @@ module com.aoapps.lang {
 
   uses com.aoapps.lang.CoercionOptimizerInitializer;
   uses com.aoapps.lang.ThrowableSurrogateFactoryInitializer;
+  uses com.aoapps.lang.concurrent.TaskWrapperInitializer;
 }
