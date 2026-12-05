@@ -37,9 +37,9 @@ along with ao-lang.  If not, see <https://www.gnu.org/licenses/>.
     shortTitle="Changelog"
     tocLevels="1"
     datePublished="2017-03-12T17:54:37-05:00"
-    dateModified="2026-12-04T19:29:01Z"
+    dateModified="2026-12-05T19:17:50Z"
   >
-    <c:set var="latestRelease" value="5.8.0" />
+    <c:set var="latestRelease" value="5.9.0" />
     <c:if test="${
       fn:endsWith('@{project.version}', '-SNAPSHOT')
       and !fn:endsWith('@{project.version}', '-POST-SNAPSHOT')
@@ -51,44 +51,53 @@ along with ao-lang.  If not, see <https://www.gnu.org/licenses/>.
         groupId="@{project.groupId}"
         artifactId="@{documented.artifactId}"
         scmUrl="@{project.scm.url}"
-      >
-        <ul>
-          <li>
-            Added new <code>OptionalE</code> that is similar to standard <code>Optional</code> but allows checked
-            exceptions using our existing <code>com.aoapps.lang.function</code> package.
-            This should not be used as a return type, use standard <code>Optional</code> instead.
-          </li>
-          <li>
-            <p>
-              <code><ao:a href="apidocs/com.aoapps.lang/com/aoapps/lang/text/SmartComparator.html">SmartComparator</ao:a></code>
-              now only interprets a hyphen (<code>'-'</code>) as the beginning of a number
-              when it is at the beginning of the string or is preceded by a curated set of characters.
-              Otherwise, the hyphen remains part of the string token.
-            </p>
-            <p>
-              This solves hostnames being incorrectly sorted as <code>cache-a-4</code>, <code>cache-a-3</code>,
-              <code>cache-a-2</code>, <code>cache-a-1</code>.  These are now correctly sorted as <code>cache-a-1</code>,
-              <code>cache-a-2</code>, <code>cache-a-3</code>, <code>cache-a-4</code>.
-            </p>
-          </li>
-          <li><code><ao:a href="apidocs/com.aoapps.lang/com/aoapps/lang/util/BufferManager.html">BufferManager</ao:a></code> improvements:
-            <ol>
-              <li>Refactored into <code>BufferManager.Bytes</code> and <code>BufferManager.Chars</code></li>
-              <li>
-                The release methods now accept the number of array elements to zero.  Previously, the zero-fill was a
-                single flag.  This would zero-fill the entire array even when only a small part of the array had been used.
-              </li>
-              <li>Improved temporal cache locality by using <code>addFirst(…)</code> and <code>pollFirst()</code>.</li>
-              <li>
-                Added functional buffer management methods <code>call(…)</code> and <code>run(…)</code>
-                with generic checked exception variants and <code>ZeroFill</code> tracking.
-              </li>
-            </ol>
-          </li>
-          <li>New <code>TaskWrapper</code> API and registry to support greater dependency decoupling.</li>
-        </ul>
-      </changelog:release>
+      />
     </c:if>
+
+    <changelog:release
+      projectName="@{documented.name}"
+      version="5.9.0"
+      datePublished="2026-12-05T19:17:50Z"
+      groupId="@{project.groupId}"
+      artifactId="@{documented.artifactId}"
+      scmUrl="@{project.scm.url}"
+    >
+      <ul>
+        <li>
+          Added new <code>OptionalE</code> that is similar to standard <code>Optional</code> but allows checked
+          exceptions using our existing <code>com.aoapps.lang.function</code> package.
+          This should not be used as a return type, use standard <code>Optional</code> instead.
+        </li>
+        <li>
+          <p>
+            <code><ao:a href="apidocs/com.aoapps.lang/com/aoapps/lang/text/SmartComparator.html">SmartComparator</ao:a></code>
+            now only interprets a hyphen (<code>'-'</code>) as the beginning of a number
+            when it is at the beginning of the string or is preceded by a curated set of characters.
+            Otherwise, the hyphen remains part of the string token.
+          </p>
+          <p>
+            This solves hostnames being incorrectly sorted as <code>cache-a-4</code>, <code>cache-a-3</code>,
+            <code>cache-a-2</code>, <code>cache-a-1</code>.  These are now correctly sorted as <code>cache-a-1</code>,
+            <code>cache-a-2</code>, <code>cache-a-3</code>, <code>cache-a-4</code>.
+          </p>
+        </li>
+        <li><code><ao:a href="apidocs/com.aoapps.lang/com/aoapps/lang/util/BufferManager.html">BufferManager</ao:a></code> improvements:
+          <ol>
+            <li>Refactored into <code>BufferManager.Bytes</code> and <code>BufferManager.Chars</code></li>
+            <li>
+              The release methods now accept the number of array elements to zero.  Previously, the zero-fill was a
+              single flag.  This would zero-fill the entire array even when only a small part of the array had been used.
+            </li>
+            <li>Improved temporal cache locality by using <code>addFirst(…)</code> and <code>pollFirst()</code>.</li>
+            <li>
+              Added functional buffer management methods <code>call(…)</code> and <code>run(…)</code>
+              with generic checked exception variants and <code>ZeroFill</code> tracking.
+            </li>
+          </ol>
+        </li>
+        <li>New <code>TaskWrapper</code> API and registry to support greater dependency decoupling.</li>
+      </ul>
+    </changelog:release>
 
     <changelog:release
       projectName="@{documented.name}"
